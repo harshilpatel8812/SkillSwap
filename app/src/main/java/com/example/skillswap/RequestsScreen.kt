@@ -17,48 +17,83 @@ import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 
+// Data class representing a request received from another user
 data class SwapRequest(
     val id: String = "",
     val senderId: String = "",
     val senderName: String = "",
+    val receiverId: String = "",
+    val status: String = ""
+)
+
+// Data class to display sent requests nicely with the receiver's name
+data class SentRequestDisplay(
+    val id: String = "",
+    val receiverName: String = "",
     val status: String = ""
 )
 
 @Composable
 fun RequestsScreen(
-    onOpenChat: (String, String) -> Unit // Passes requestId and senderName to the Chat screen
+    onOpenChat: (String, String) -> Unit
 ) {
-    var requestList by remember { mutableStateOf<List<SwapRequest>>(emptyList()) }
+    // We use mutableStateListOf to automatically update the UI when we add/remove items
+    val receivedRequests = remember { mutableStateListOf<SwapRequest>() }
+    val sentRequests = remember { mutableStateListOf<SentRequestDisplay>() }
+
     var isLoading by remember { mutableStateOf(true) }
+    var selectedTab by remember { mutableStateOf(0) } // 0 = Received, 1 = Sent
 
     val db = FirebaseFirestore.getInstance()
     val currentUser = FirebaseAuth.getInstance().currentUser
 
+    // FETCH DATA IN REAL-TIME
     LaunchedEffect(Unit) {
         if (currentUser != null) {
+
+            // 1. Listen for requests where I am the receiver
             db.collection("requests")
                 .whereEqualTo("receiverId", currentUser.uid)
-                .get()
-                .addOnSuccessListener { result ->
-                    val fetchedRequests = mutableListOf<SwapRequest>()
-                    for (document in result) {
-                        val req = document.toObject(SwapRequest::class.java)
-                        fetchedRequests.add(req.copy(id = document.id))
+                .addSnapshotListener { snapshot, error ->
+                    if (error == null && snapshot != null) {
+                        receivedRequests.clear()
+                        for (document in snapshot) {
+                            val req = document.toObject(SwapRequest::class.java)
+                            receivedRequests.add(req.copy(id = document.id))
+                        }
                     }
-                    requestList = fetchedRequests
-                    isLoading = false
+                }
+
+            // 2. Listen for requests where I am the sender
+            db.collection("requests")
+                .whereEqualTo("senderId", currentUser.uid)
+                .addSnapshotListener { snapshot, error ->
+                    if (error == null && snapshot != null) {
+                        sentRequests.clear()
+                        for (document in snapshot) {
+                            val receiverId = document.getString("receiverId") ?: ""
+                            val status = document.getString("status") ?: "pending"
+                            val docId = document.id
+
+                            // Fetch the receiver's name to show in the UI
+                            db.collection("users").document(receiverId).get().addOnSuccessListener { userDoc ->
+                                val receiverName = userDoc.getString("name") ?: "Unknown User"
+                                // Prevent duplicates in the list
+                                if (sentRequests.none { it.id == docId }) {
+                                    sentRequests.add(SentRequestDisplay(docId, receiverName, status))
+                                }
+                            }
+                        }
+                        isLoading = false
+                    }
                 }
         }
     }
 
+    // Helper function to accept or decline a request
     fun updateRequestStatus(requestId: String, newStatus: String) {
         db.collection("requests").document(requestId)
             .update("status", newStatus)
-            .addOnSuccessListener {
-                requestList = requestList.map {
-                    if (it.id == requestId) it.copy(status = newStatus) else it
-                }
-            }
     }
 
     val gradientBrush = Brush.verticalGradient(
@@ -78,61 +113,158 @@ fun RequestsScreen(
                     .fillMaxSize()
                     .padding(16.dp)
             ) {
+                // Screen Header
                 Text(
-                    text = "Your Requests",
+                    text = "Requests",
                     fontSize = 32.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = Color.White,
                     modifier = Modifier.padding(bottom = 16.dp)
                 )
 
-                if (requestList.isEmpty()) {
-                    Text("You have no new requests.", color = Color.White)
-                } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(requestList) { request ->
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color.White)
-                            ) {
-                                Column(modifier = Modifier.padding(16.dp)) {
-                                    Text(
-                                        text = "Request from: ${request.senderName}",
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF673AB7)
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text("Status: ${request.status.uppercase()}", color = Color.Gray)
+                // CUSTOM TAB SWITCHER
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { selectedTab = 0 },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (selectedTab == 0) Color.White else Color.White.copy(alpha = 0.3f)
+                        )
+                    ) {
+                        Text("Received", color = if (selectedTab == 0) Color(0xFF673AB7) else Color.White)
+                    }
+                    Button(
+                        onClick = { selectedTab = 1 },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (selectedTab == 1) Color.White else Color.White.copy(alpha = 0.3f)
+                        )
+                    ) {
+                        Text("Sent", color = if (selectedTab == 1) Color(0xFF673AB7) else Color.White)
+                    }
+                }
 
-                                    Spacer(modifier = Modifier.height(12.dp))
+                // TAB 1: RECEIVED REQUESTS
+                if (selectedTab == 0) {
+                    if (receivedRequests.isEmpty()) {
+                        Text("You have no new requests.", color = Color.White)
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(receivedRequests) { request ->
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color.White)
+                                ) {
+                                    Column(modifier = Modifier.padding(16.dp)) {
+                                        Text(
+                                            text = "Request from: ${request.senderName}",
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF673AB7)
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text("Status: ${request.status.uppercase()}", color = Color.Gray)
 
-                                    if (request.status == "pending") {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Button(
-                                                onClick = { updateRequestStatus(request.id, "accepted") },
-                                                modifier = Modifier.weight(1f),
-                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
-                                            ) { Text("Accept") }
+                                        Spacer(modifier = Modifier.height(12.dp))
 
-                                            Button(
-                                                onClick = { updateRequestStatus(request.id, "declined") },
-                                                modifier = Modifier.weight(1f),
-                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF44336))
-                                            ) { Text("Decline") }
+                                        // If pending, show Accept/Decline buttons
+                                        if (request.status == "pending") {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Button(
+                                                    onClick = { updateRequestStatus(request.id, "accepted") },
+                                                    modifier = Modifier.weight(1f),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50))
+                                                ) { Text("Accept") }
+
+                                                Button(
+                                                    onClick = { updateRequestStatus(request.id, "declined") },
+                                                    modifier = Modifier.weight(1f),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF44336))
+                                                ) { Text("Decline") }
+                                            }
                                         }
-                                    } else if (request.status == "accepted") {
-                                        // Show Chat button if accepted
-                                        Button(
-                                            onClick = { onOpenChat(request.id, request.senderName) },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3))
-                                        ) {
-                                            Text("Open Chat")
+                                        // If accepted, show the Open Chat button
+                                        else if (request.status == "accepted") {
+                                            Button(
+                                                onClick = { onOpenChat(request.id, request.senderName) },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3))
+                                            ) {
+                                                Text("Open Chat")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // TAB 2: SENT REQUESTS
+                else {
+                    if (sentRequests.isEmpty()) {
+                        Text("You haven't sent any requests yet.", color = Color.White)
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(sentRequests) { request ->
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color.White)
+                                ) {
+                                    Column(modifier = Modifier.padding(16.dp)) {
+                                        Text(
+                                            text = "Sent to: ${request.receiverName}",
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF673AB7)
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+
+                                        // Color-code the status text
+                                        val statusColor = when (request.status) {
+                                            "accepted" -> Color(0xFF4CAF50) // Green
+                                            "declined" -> Color(0xFFF44336) // Red
+                                            else -> Color(0xFFFFA000) // Orange (pending)
+                                        }
+
+                                        Text(
+                                            text = "Status: ${request.status.uppercase()}",
+                                            color = statusColor,
+                                            fontWeight = FontWeight.Bold
+                                        )
+
+                                        Spacer(modifier = Modifier.height(12.dp))
+
+                                        // If pending, allow the sender to withdraw the request
+                                        if (request.status == "pending") {
+                                            TextButton(
+                                                onClick = {
+                                                    db.collection("requests").document(request.id).delete()
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                colors = ButtonDefaults.textButtonColors(contentColor = Color.Red)
+                                            ) {
+                                                Text("Withdraw Request", fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                        // If accepted, allow the sender to open the chat
+                                        else if (request.status == "accepted") {
+                                            Button(
+                                                onClick = { onOpenChat(request.id, request.receiverName) },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3))
+                                            ) {
+                                                Text("Open Chat")
+                                            }
                                         }
                                     }
                                 }
