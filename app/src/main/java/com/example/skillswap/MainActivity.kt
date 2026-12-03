@@ -19,19 +19,19 @@ import com.google.firebase.auth.FirebaseAuth
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge() // Draws the app behind the status bar for a modern look
 
         setContent {
-            // SkillSwapTheme applies your app's global colors and fonts
+            // SkillSwapTheme applies your app's global colors, typography, and shape styles
             SkillSwapTheme {
-                // Scaffold provides a basic layout structure (like handling top/bottom screen bounds)
+                // Scaffold provides a basic layout structure (handles top/bottom screen bounds)
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
 
                     // navController is the "brain" that manages moving between screens
                     val navController = rememberNavController()
 
-                    // NavHost is the container that holds all the screens (routes)
-                    // We start at "splash" so the app can check if the user is already logged in
+                    // NAVIGATION GRAPH (NavHost)
+                    // We always start at "splash" so the app can check login state.
                     NavHost(
                         navController = navController,
                         startDestination = "splash",
@@ -42,16 +42,18 @@ class MainActivity : ComponentActivity() {
                         composable("splash") {
                             SplashScreen(
                                 onNavigateNext = {
-                                    // Wait 1.5 seconds, then check if the user is logged in
+                                    // After 1.5 seconds, check if someone is already logged in.
                                     if (FirebaseAuth.getInstance().currentUser != null) {
-                                        // User is already logged in, send to Dashboard
+                                        // User is already logged in. Send them straight to the Dashboard.
                                         navController.navigate("home?isNewUser=false") {
                                             popUpTo("splash") { inclusive = true } // Remove splash from backstack
+                                            launchSingleTop = true // Prevents duplicate screens
                                         }
                                     } else {
-                                        // No user found, send to Welcome screen
+                                        // No user found. Send to the Welcome screen.
                                         navController.navigate("welcome") {
                                             popUpTo("splash") { inclusive = true }
+                                            launchSingleTop = true
                                         }
                                     }
                                 }
@@ -61,8 +63,12 @@ class MainActivity : ComponentActivity() {
                         // 2. WELCOME SCREEN
                         composable("welcome") {
                             WelcomeScreen(
-                                onNavigateToLogin = { navController.navigate("login") },
-                                onNavigateToRegister = { navController.navigate("register") }
+                                onNavigateToLogin = {
+                                    navController.navigate("login") { launchSingleTop = true }
+                                },
+                                onNavigateToRegister = {
+                                    navController.navigate("register") { launchSingleTop = true }
+                                }
                             )
                         }
 
@@ -70,11 +76,15 @@ class MainActivity : ComponentActivity() {
                         composable("login") {
                             LoginScreen(
                                 onNavigateBack = { navController.popBackStack() },
-                                onNavigateToRegister = { navController.navigate("register") },
+                                onNavigateToRegister = {
+                                    navController.navigate("register") { launchSingleTop = true }
+                                },
                                 onLoginSuccess = {
                                     // Returning user: Send to Dashboard and clear the back stack
+                                    // so they can't press the back button to return to Log in.
                                     navController.navigate("home?isNewUser=false") {
                                         popUpTo("welcome") { inclusive = true }
+                                        launchSingleTop = true
                                     }
                                 }
                             )
@@ -88,6 +98,7 @@ class MainActivity : ComponentActivity() {
                                     // New user: Send to Profile Setup first
                                     navController.navigate("profile") {
                                         popUpTo("welcome") { inclusive = true }
+                                        launchSingleTop = true
                                     }
                                 }
                             )
@@ -100,6 +111,7 @@ class MainActivity : ComponentActivity() {
                                     // After saving profile, move to Skills Setup
                                     navController.navigate("skills") {
                                         popUpTo("profile") { inclusive = true }
+                                        launchSingleTop = true
                                     }
                                 }
                             )
@@ -112,13 +124,15 @@ class MainActivity : ComponentActivity() {
                                     // After saving skills, move to Dashboard as a NEW user
                                     navController.navigate("home?isNewUser=true") {
                                         popUpTo("skills") { inclusive = true }
+                                        launchSingleTop = true
                                     }
                                 }
                             )
                         }
 
                         // 7. HOME SCREEN (Main Container with Bottom Nav)
-                        // We pass a boolean 'isNewUser' to change the welcome message on the dashboard
+                        // We pass a boolean 'isNewUser' to change the welcome message on the dashboard.
+                        // (e.g., "Welcome to SkillSwap!" vs "Welcome back!")
                         composable(
                             route = "home?isNewUser={isNewUser}",
                             arguments = listOf(navArgument("isNewUser") { type = NavType.BoolType })
@@ -128,9 +142,11 @@ class MainActivity : ComponentActivity() {
                             MainContainer(
                                 isNewUser = isNewUser,
                                 onLogout = {
-                                    // When logging out, clear the entire backstack and go to Welcome
+                                    // When logging out, clear the entire backstack (popUpTo(0))
+                                    // and send the user back to the Welcome screen.
                                     navController.navigate("welcome") {
                                         popUpTo(0) { inclusive = true }
+                                        launchSingleTop = true
                                     }
                                 }
                             )

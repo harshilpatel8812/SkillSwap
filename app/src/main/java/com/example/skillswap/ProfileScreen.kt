@@ -34,21 +34,22 @@ import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import java.io.ByteArrayOutputStream
+import androidx.core.graphics.scale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     onProfileSaved: () -> Unit,
-    isEditing: Boolean = false // If true, we are editing an existing profile
+    isEditing: Boolean = false // Determines if we are setting up or editing a profile
 ) {
-    // UI STATE VARIABLES
+    // 1. UI STATE VARIABLES
     var fullName by remember { mutableStateOf("") }
     var bio by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
-    // Holds the Base64 string of the image and a local Bitmap preview for the UI
+    // Holds the Base64 string of the selected image and a preview bitmap
     var selectedImageBase64 by remember { mutableStateOf<String?>(null) }
     var bitmapPreview by remember { mutableStateOf<Bitmap?>(null) }
     var showBottomSheet by remember { mutableStateOf(false) }
@@ -58,8 +59,7 @@ fun ProfileScreen(
     val currentUserUid = auth.currentUser?.uid
     val context = LocalContext.current
 
-    // FETCH EXISTING DATA
-    // If the user is editing, we pull their existing name, bio, and profile picture from Firestore.
+    // 2. FETCH EXISTING DATA ON LOAD
     LaunchedEffect(currentUserUid) {
         if (currentUserUid != null) {
             db.collection("users").document(currentUserUid).get()
@@ -68,8 +68,6 @@ fun ProfileScreen(
                         fullName = document.getString("name") ?: ""
                         bio = document.getString("bio") ?: ""
                         val existingImageString = document.getString("profileImage") ?: ""
-
-                        // If they have an image, convert the Base64 string back to a Bitmap to show it
                         if (existingImageString.isNotEmpty()) {
                             selectedImageBase64 = existingImageString
                             val imageBytes = Base64.decode(existingImageString, Base64.DEFAULT)
@@ -81,13 +79,13 @@ fun ProfileScreen(
         }
     }
 
-    // HELPER FUNCTION TO PROCESS IMAGES
-    // This takes an image URI, shrinks it to 300x300 to save database space, and converts it to Base64.
+    // 3. IMAGE HANDLING FUNCTIONS
+    // Helper to convert a URI to a resized Base64 string
     fun processImageUri(uri: Uri) {
         val inputStream = context.contentResolver.openInputStream(uri)
         val bitmap = BitmapFactory.decodeStream(inputStream)
         bitmapPreview = bitmap
-
+        // Resize to 300x300 to avoid hitting Firestore document limits
         val resizedBitmap = Bitmap.createScaledBitmap(bitmap, 300, 300, true)
         val outputStream = ByteArrayOutputStream()
         resizedBitmap.compress(Bitmap.CompressFormat.JPEG, 50, outputStream)
@@ -95,17 +93,18 @@ fun ProfileScreen(
         selectedImageBase64 = Base64.encodeToString(bytes, Base64.DEFAULT)
     }
 
-    // LAUNCHERS FOR GALLERY AND CAMERA
+    // Launcher to open the phone's gallery
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? -> uri?.let { processImageUri(it) } }
 
+    // Launcher to take a new photo
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview()
     ) { bitmap: Bitmap? ->
         bitmap?.let {
             bitmapPreview = it
-            val resizedBitmap = Bitmap.createScaledBitmap(it, 300, 300, true)
+            val resizedBitmap = it.scale(300, 300)
             val outputStream = ByteArrayOutputStream()
             resizedBitmap.compress(Bitmap.CompressFormat.JPEG, 50, outputStream)
             val bytes = outputStream.toByteArray()
@@ -113,6 +112,7 @@ fun ProfileScreen(
         }
     }
 
+    // Request camera permissions
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted: Boolean ->
@@ -123,7 +123,7 @@ fun ProfileScreen(
         colors = listOf(Color(0xFF673AB7), Color(0xFF3F51B5), Color(0xFF2196F3))
     )
 
-    // BOTTOM SHEET FOR CHOOSING IMAGE
+    // 4. BOTTOM SHEET FOR IMAGE SOURCE
     if (showBottomSheet) {
         ModalBottomSheet(onDismissRequest = { showBottomSheet = false }, containerColor = Color.White) {
             Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
@@ -143,7 +143,7 @@ fun ProfileScreen(
         }
     }
 
-    // DELETE ACCOUNT CONFIRMATION DIALOG
+    // 5. DELETE ACCOUNT DIALOG
     if (showDeleteDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
@@ -155,12 +155,12 @@ fun ProfileScreen(
                         showDeleteDialog = false
                         isLoading = true
                         if (currentUserUid != null) {
-                            // 1. Delete from Firestore
+                            // 1. Delete user document from Firestore
                             db.collection("users").document(currentUserUid).delete()
                                 .addOnSuccessListener {
-                                    // 2. Delete from Firebase Auth
+                                    // 2. Delete the user authentication credentials
                                     auth.currentUser?.delete()?.addOnSuccessListener {
-                                        onProfileSaved()
+                                        onProfileSaved() // Trigger navigation back to log in
                                     }
                                 }
                         }
@@ -177,6 +177,7 @@ fun ProfileScreen(
         )
     }
 
+    // 6. MAIN UI LAYOUT
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -188,12 +189,12 @@ fun ProfileScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .imePadding() // Pushes content up when the keyboard opens
-                    .verticalScroll(rememberScrollState()) // Allows scrolling on small screens
+                    .imePadding() // Pushes content up when keyboard opens
+                    .verticalScroll(rememberScrollState())
                     .padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Back button (only shows when editing)
+                // Back button (only shows if we are editing)
                 if (isEditing) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
                         IconButton(onClick = onProfileSaved) {
@@ -204,13 +205,13 @@ fun ProfileScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                 }
 
-                // CLICKABLE PROFILE PICTURE
+                // Clickable Profile Image area
                 Box(
                     modifier = Modifier
                         .size(120.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.2f))
-                        .clickable { showBottomSheet = true }, // Opens the bottom sheet
+                        .clickable { showBottomSheet = true },
                     contentAlignment = Alignment.Center
                 ) {
                     if (bitmapPreview != null) {
@@ -231,7 +232,7 @@ fun ProfileScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // Screen Title changes based on whether we are editing or setting up
+                // Screen Title
                 Text(
                     text = if (isEditing) "Edit Profile" else "Complete Your Profile",
                     fontSize = 32.sp,
@@ -241,7 +242,7 @@ fun ProfileScreen(
 
                 Spacer(modifier = Modifier.height(32.dp))
 
-                // Name Input
+                // Full Name Input
                 OutlinedTextField(
                     value = fullName,
                     onValueChange = { fullName = it },
@@ -257,7 +258,7 @@ fun ProfileScreen(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                // Bio Input
+                // Short Bio Input
                 OutlinedTextField(
                     value = bio,
                     onValueChange = { bio = it },
@@ -278,7 +279,7 @@ fun ProfileScreen(
 
                 Spacer(modifier = Modifier.height(32.dp))
 
-                // SAVE BUTTON
+                // Save Button
                 Button(
                     onClick = {
                         if (fullName.isBlank() || bio.isBlank()) {
@@ -303,7 +304,7 @@ fun ProfileScreen(
                             .set(userProfile)
                             .addOnSuccessListener {
                                 isLoading = false
-                                onProfileSaved() // Navigate to the next screen
+                                onProfileSaved()
                             }
                             .addOnFailureListener { e ->
                                 isLoading = false
@@ -325,7 +326,7 @@ fun ProfileScreen(
                     }
                 }
 
-                // Show the Delete Account button ONLY when editing
+                // Delete Account Button (Only visible when editing)
                 if (isEditing) {
                     Spacer(modifier = Modifier.height(24.dp))
                     TextButton(

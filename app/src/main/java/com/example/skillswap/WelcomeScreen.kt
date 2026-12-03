@@ -1,7 +1,9 @@
 package com.example.skillswap
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
@@ -22,7 +24,8 @@ fun WelcomeScreen(
     onNavigateToLogin: () -> Unit,
     onNavigateToRegister: () -> Unit
 ) {
-    // Creates the deep purple to blue vertical gradient background
+    // 1. BACKGROUND GRADIENT
+    // Creates the deep purple to blue vertical gradient background used across the app.
     val gradientBrush = Brush.verticalGradient(
         colors = listOf(
             Color(0xFF673AB7), // Deep Purple
@@ -31,13 +34,14 @@ fun WelcomeScreen(
         )
     )
 
-    // Box acts as the main container so the gradient can fill the entire screen
+    // 2. MAIN UI LAYOUT
+    // Box acts as the main container so the gradient can fill the entire screen.
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(gradientBrush)
     ) {
-        // Column stacks all the text and buttons vertically
+        // Column stacks all the text and buttons vertically.
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -52,7 +56,7 @@ fun WelcomeScreen(
             Box(
                 modifier = Modifier
                     .size(100.dp)
-                    .background(Color.White.copy(alpha = 0.2f), shape = RoundedCornerShape(50.dp)),
+                    .background(Color.White.copy(alpha = 0.2f), shape = CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -66,7 +70,7 @@ fun WelcomeScreen(
             Spacer(modifier = Modifier.height(24.dp)) // Adds space below the icon
 
             // WELCOME TEXT SECTION
-            // The smaller "Welcome to" text, slightly faded so "SkillSwap" stands out more
+            // The smaller "Welcome to" text, slightly faded so "SkillSwap" stands out more.
             Text(
                 text = "Welcome to",
                 fontSize = 24.sp,
@@ -75,7 +79,7 @@ fun WelcomeScreen(
                 letterSpacing = 1.sp // Slightly spaces out the letters
             )
 
-            // The big, bold main app name
+            // The big, bold main app name.
             Text(
                 text = "SkillSwap",
                 fontSize = 52.sp,
@@ -86,7 +90,7 @@ fun WelcomeScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // A motivational quote to make the screen feel more inspiring
+            // A motivational quote to make the screen feel more inspiring.
             Text(
                 text = "\"The beautiful thing about learning is that no one can take it away from you.\"",
                 fontSize = 16.sp,
@@ -98,7 +102,7 @@ fun WelcomeScreen(
 
             Spacer(modifier = Modifier.height(64.dp)) // Large space to push the buttons down
 
-            // REGISTER BUTTON
+            // 3. REGISTER BUTTON
             Button(
                 onClick = onNavigateToRegister,
                 modifier = Modifier
@@ -118,13 +122,13 @@ fun WelcomeScreen(
 
             Spacer(modifier = Modifier.height(16.dp)) // Space between the two buttons
 
-            // LOGIN BUTTON
+            // 4. LOGIN BUTTON
             OutlinedButton(
                 onClick = onNavigateToLogin,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
-                border = androidx.compose.foundation.BorderStroke(2.dp, Color.White), // Thick white outline
+                border = BorderStroke(2.dp, Color.White), // Thick white outline
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Text(

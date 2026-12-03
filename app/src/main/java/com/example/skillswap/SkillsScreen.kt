@@ -6,7 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack // Fixed the back icon warning
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,12 +23,14 @@ import com.google.firebase.firestore.FirebaseFirestore
 @Composable
 fun SkillsScreen(
     onSkillsSaved: () -> Unit,
-    isEditing: Boolean = false // If true, we are editing from the Home screen
+    isEditing: Boolean = false // If true, we are editing an existing profile
 ) {
-    // STATE VARIABLES
+    // 1. UI STATE VARIABLES
+    // State for the "Teach" skills input and list
     var teachSkillInput by remember { mutableStateOf("") }
     val teachSkillsList = remember { mutableStateListOf<String>() }
 
+    // State for the "Learn" skills input and list
     var learnSkillInput by remember { mutableStateOf("") }
     val learnSkillsList = remember { mutableStateListOf<String>() }
 
@@ -39,8 +41,9 @@ fun SkillsScreen(
     val db = FirebaseFirestore.getInstance()
     val currentUserUid = auth.currentUser?.uid
 
-    // FETCH EXISTING SKILLS
-    // If the user is editing, we pull their current skills from Firestore so they can modify them.
+    // 2. FETCH EXISTING SKILLS
+    // When the screen loads, we fetch the user's existing skills from Firestore.
+    // This is very important if they are editing their profile.
     LaunchedEffect(currentUserUid) {
         if (currentUserUid != null) {
             db.collection("users").document(currentUserUid).get()
@@ -49,6 +52,7 @@ fun SkillsScreen(
                         val teaches = document.get("skillsToTeach") as? List<*>
                         val learns = document.get("skillsToLearn") as? List<*>
 
+                        // Clear the lists before adding to prevent duplication
                         teachSkillsList.clear()
                         learnSkillsList.clear()
 
@@ -65,6 +69,7 @@ fun SkillsScreen(
         colors = listOf(Color(0xFF673AB7), Color(0xFF3F51B5), Color(0xFF2196F3))
     )
 
+    // 3. MAIN UI LAYOUT
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -76,12 +81,12 @@ fun SkillsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .imePadding() // Keeps the keyboard from hiding the text fields
-                    .verticalScroll(rememberScrollState()) // Allows scrolling on smaller screens
+                    .imePadding() // Pushes content up when the keyboard appears
+                    .verticalScroll(rememberScrollState()) // Allows scrolling on small screens
                     .padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Back button (only shows when editing)
+                // Back button (only shows if we are editing)
                 if (isEditing) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
                         IconButton(onClick = onSkillsSaved) {
@@ -111,7 +116,7 @@ fun SkillsScreen(
 
                 Spacer(modifier = Modifier.height(40.dp))
 
-                // TEACH SKILLS SECTION
+                // 4. TEACH SKILLS SECTION
                 Text(
                     text = "1. What can you teach?",
                     color = Color.White,
@@ -125,6 +130,7 @@ fun SkillsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // Input field
                     OutlinedTextField(
                         value = teachSkillInput,
                         onValueChange = { teachSkillInput = it },
@@ -159,7 +165,7 @@ fun SkillsScreen(
                     }
                 }
 
-                // Display added teach skills as clickable chips
+                // Display added skills as clickable chips
                 if (teachSkillsList.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(12.dp))
                     FlowRow(
@@ -180,7 +186,7 @@ fun SkillsScreen(
 
                 Spacer(modifier = Modifier.height(32.dp))
 
-                // LEARN SKILLS SECTION
+                // 5. LEARN SKILLS SECTION
                 Text(
                     text = "2. What do you want to learn?",
                     color = Color.White,
@@ -194,6 +200,7 @@ fun SkillsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // Input field
                     OutlinedTextField(
                         value = learnSkillInput,
                         onValueChange = { learnSkillInput = it },
@@ -211,6 +218,7 @@ fun SkillsScreen(
 
                     Spacer(modifier = Modifier.width(8.dp))
 
+                    // Add Button
                     Button(
                         onClick = {
                             if (learnSkillInput.isNotBlank() && !learnSkillsList.contains(learnSkillInput)) {
@@ -226,7 +234,7 @@ fun SkillsScreen(
                     }
                 }
 
-                // Display added learn skills as clickable chips
+                // Display added skills as clickable chips
                 if (learnSkillsList.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(12.dp))
                     FlowRow(
@@ -252,9 +260,10 @@ fun SkillsScreen(
 
                 Spacer(modifier = Modifier.height(40.dp))
 
-                // SAVE BUTTON
+                // 6. SAVE BUTTON
                 Button(
                     onClick = {
+                        // Validation: The user must add at least one skill (teach OR learn)
                         if (teachSkillsList.isEmpty() && learnSkillsList.isEmpty()) {
                             errorMessage = "Please add at least one skill to teach or learn."
                             return@Button
@@ -265,10 +274,10 @@ fun SkillsScreen(
                         isLoading = true
                         errorMessage = null
 
-                        // We use a mutable map to build the updates for Firestore
+                        // We use a map to build the updates for Firestore
                         val updates = mutableMapOf<String, Any>()
 
-                        // By using 'set' (overwriting) instead of 'arrayUnion', we ensure that
+                        // IMPORTANT: We use 'set' (overwriting) instead of 'arrayUnion' so that
                         // when a user removes a skill, it is actually deleted from the database.
                         updates["skillsToTeach"] = teachSkillsList.toList()
                         updates["skillsToLearn"] = learnSkillsList.toList()

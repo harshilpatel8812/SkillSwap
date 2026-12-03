@@ -37,21 +37,23 @@ data class SentRequestDisplay(
 fun RequestsScreen(
     onOpenChat: (String, String) -> Unit
 ) {
-    // We use mutableStateListOf to automatically update the UI when we add/remove items
+    // 1. UI STATE VARIABLES
+    // We use mutableStateListOf so the UI automatically updates when we add/remove items.
     val receivedRequests = remember { mutableStateListOf<SwapRequest>() }
     val sentRequests = remember { mutableStateListOf<SentRequestDisplay>() }
 
     var isLoading by remember { mutableStateOf(true) }
-    var selectedTab by remember { mutableStateOf(0) } // 0 = Received, 1 = Sent
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Received Tab, 1 = Sent Tab
 
     val db = FirebaseFirestore.getInstance()
     val currentUser = FirebaseAuth.getInstance().currentUser
 
-    // FETCH DATA IN REAL-TIME
+    // 2. REAL-TIME DATA LISTENERS
+    // This block runs once when the screen opens and sets up two live listeners.
     LaunchedEffect(Unit) {
         if (currentUser != null) {
 
-            // 1. Listen for requests where I am the receiver
+            // Listener 1: Requests I received
             db.collection("requests")
                 .whereEqualTo("receiverId", currentUser.uid)
                 .addSnapshotListener { snapshot, error ->
@@ -64,7 +66,7 @@ fun RequestsScreen(
                     }
                 }
 
-            // 2. Listen for requests where I am the sender
+            // Listener 2: Requests I sent
             db.collection("requests")
                 .whereEqualTo("senderId", currentUser.uid)
                 .addSnapshotListener { snapshot, error ->
@@ -75,7 +77,7 @@ fun RequestsScreen(
                             val status = document.getString("status") ?: "pending"
                             val docId = document.id
 
-                            // Fetch the receiver's name to show in the UI
+                            // We need to fetch the receiver's name to display it nicely
                             db.collection("users").document(receiverId).get().addOnSuccessListener { userDoc ->
                                 val receiverName = userDoc.getString("name") ?: "Unknown User"
                                 // Prevent duplicates in the list
@@ -90,7 +92,8 @@ fun RequestsScreen(
         }
     }
 
-    // Helper function to accept or decline a request
+    // 3. HELPER FUNCTIONS
+    // This updates the status of a request (e.g., from "pending" to "accepted")
     fun updateRequestStatus(requestId: String, newStatus: String) {
         db.collection("requests").document(requestId)
             .update("status", newStatus)
@@ -100,6 +103,7 @@ fun RequestsScreen(
         colors = listOf(Color(0xFF673AB7), Color(0xFF2196F3))
     )
 
+    // 4. MAIN UI LAYOUT
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -129,6 +133,7 @@ fun RequestsScreen(
                         .padding(bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    // Received Tab Button
                     Button(
                         onClick = { selectedTab = 0 },
                         modifier = Modifier.weight(1f),
@@ -138,6 +143,7 @@ fun RequestsScreen(
                     ) {
                         Text("Received", color = if (selectedTab == 0) Color(0xFF673AB7) else Color.White)
                     }
+                    // Sent Tab Button
                     Button(
                         onClick = { selectedTab = 1 },
                         modifier = Modifier.weight(1f),
@@ -173,7 +179,7 @@ fun RequestsScreen(
 
                                         Spacer(modifier = Modifier.height(12.dp))
 
-                                        // If pending, show Accept/Decline buttons
+                                        // If the request is pending, show Accept/Decline buttons
                                         if (request.status == "pending") {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
@@ -192,7 +198,7 @@ fun RequestsScreen(
                                                 ) { Text("Decline") }
                                             }
                                         }
-                                        // If accepted, show the Open Chat button
+                                        // If it's already accepted, show the Open Chat button
                                         else if (request.status == "accepted") {
                                             Button(
                                                 onClick = { onOpenChat(request.id, request.senderName) },
@@ -229,7 +235,7 @@ fun RequestsScreen(
                                         )
                                         Spacer(modifier = Modifier.height(4.dp))
 
-                                        // Color-code the status text
+                                        // Color-code the status text for quick reading
                                         val statusColor = when (request.status) {
                                             "accepted" -> Color(0xFF4CAF50) // Green
                                             "declined" -> Color(0xFFF44336) // Red

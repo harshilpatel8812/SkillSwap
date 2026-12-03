@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -30,8 +32,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import androidx.compose.material.icons.automirrored.filled.Chat
 
-// Data class representing a student to display on the Discover screen
+// Data classes for Firestore mapping
 data class Student(
     val id: String = "",
     val name: String = "",
@@ -41,31 +44,47 @@ data class Student(
     val skillsToLearn: List<String> = emptyList()
 )
 
+data class Review(
+    val rating: Int = 0,
+    val reviewText: String = "",
+    val reviewerName: String = "Student"
+)
+
+// Data class to hold the ID and Status of a request we sent
+data class SentRequestInfo(
+    val requestId: String = "",
+    val status: String = ""
+)
+
 @Composable
-fun MatchesScreen() {
-    // UI STATE VARIABLES
+fun MatchesScreen(
+    onOpenChat: (String, String) -> Unit // Callback to open chat directly from Matches
+) {
+    // 1. UI STATE VARIABLES
     var studentsList by remember { mutableStateOf<List<Student>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var searchQuery by remember { mutableStateOf("") }
 
-    // Keeps track of who we have already sent requests to, so we can disable the button
-    var sentRequestsList by remember { mutableStateOf<List<String>>(emptyList()) }
-
-    // Used for the Pull-to-Refresh animation
+    // Map to store request IDs and their statuses (pending, accepted, declined)
+    var sentRequestsMap by remember { mutableStateOf<Map<String, SentRequestInfo>>(emptyMap()) }
     var isRefreshing by remember { mutableStateOf(false) }
+
+    // State for the Profile Popup Dialog
+    var selectedStudent by remember { mutableStateOf<Student?>(null) }
+    var studentReviews by remember { mutableStateOf<List<Review>>(emptyList()) }
+    var showProfileDialog by remember { mutableStateOf(false) }
 
     val db = FirebaseFirestore.getInstance()
     val currentUser = FirebaseAuth.getInstance().currentUser
 
-    // FETCH DATA FUNCTION
-    // We pull this out into a separate function so both the initial load and the pull-to-refresh can call it.
+    // 2. FETCHING DATA
     fun loadData() {
-        // 1. Fetch all students from the database
+        // 1. Fetch all students from Firestore
         db.collection("users").get().addOnSuccessListener { result ->
             val fetchedStudents = mutableListOf<Student>()
             for (document in result) {
                 val student = document.toObject(Student::class.java)
-                // Don't show ourselves in the Discover list
+                // Don't show the current user in the list
                 if (student.id != currentUser?.uid) {
                     fetchedStudents.add(student.copy(id = document.id))
                 }
@@ -75,24 +94,28 @@ fun MatchesScreen() {
             isRefreshing = false
         }
 
-        // 2. Fetch all requests we have already sent so we can change the button text
+        // 2. Listen for our SENT requests in real-time
+        // This allows the button to instantly update if the other person accepts the request.
         if (currentUser != null) {
-            db.collection("requests").whereEqualTo("senderId", currentUser.uid).get()
-                .addOnSuccessListener { result ->
-                    val sentTo = mutableListOf<String>()
-                    for (document in result) {
-                        document.getString("receiverId")?.let { sentTo.add(it) }
+            db.collection("requests")
+                .whereEqualTo("senderId", currentUser.uid)
+                .addSnapshotListener { snapshot, error ->
+                    if (error == null && snapshot != null) {
+                        val newMap = mutableMapOf<String, SentRequestInfo>()
+                        for (document in snapshot) {
+                            val receiverId = document.getString("receiverId") ?: ""
+                            val status = document.getString("status") ?: "pending"
+                            newMap[receiverId] = SentRequestInfo(document.id, status)
+                        }
+                        sentRequestsMap = newMap
                     }
-                    sentRequestsList = sentTo
                 }
         }
     }
 
-    // Load data when the screen first opens
     LaunchedEffect(Unit) { loadData() }
 
-    // SEARCH FILTERING
-    // This filters the list based on the search bar. It checks the name, skills to teach, and skills to learn.
+    // 3. SEARCH FILTERING
     val filteredStudents = studentsList.filter { student ->
         searchQuery.isBlank() ||
                 student.name.contains(searchQuery, ignoreCase = true) ||
@@ -104,12 +127,54 @@ fun MatchesScreen() {
         colors = listOf(Color(0xFF673AB7), Color(0xFF2196F3))
     )
 
+    // 4. PROFILE & REVIEWS DIALOG
+    if (showProfileDialog && selectedStudent != null) {
+        AlertDialog(
+            onDismissRequest = { showProfileDialog = false },
+            title = { Text(selectedStudent!!.name) },
+            text = {
+                Column {
+                    Text(selectedStudent!!.bio, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Text("Reviews:", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    if (studentReviews.isEmpty()) {
+                        Text("No reviews yet.", color = Color.Gray)
+                    } else {
+                        LazyColumn(modifier = Modifier.heightIn(max = 200.dp)) {
+                            items(studentReviews) { review ->
+                                Card(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFFF5F5F5))
+                                ) {
+                                    Column(modifier = Modifier.padding(8.dp)) {
+                                        // Display stars
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            repeat(review.rating) {
+                                                Icon(Icons.Filled.Star, contentDescription = "Star", tint = Color(0xFFFFA000), modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                        Text(review.reviewText, fontSize = 14.sp)
+                                        Text("- ${review.reviewerName}", fontSize = 12.sp, color = Color.Gray)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showProfileDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
+    // 5. MAIN UI LAYOUT
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(gradientBrush)
     ) {
-        // PullToRefreshBox allows the user to swipe down to reload the list
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = { isRefreshing = true; loadData() },
@@ -151,8 +216,8 @@ fun MatchesScreen() {
                         singleLine = true
                     )
 
-                    // Empty State (If no students match the search)
                     if (filteredStudents.isEmpty()) {
+                        // Empty State
                         Column(
                             modifier = Modifier.fillMaxSize(),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -166,17 +231,36 @@ fun MatchesScreen() {
                         // List of Students
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(filteredStudents) { student ->
-                                // Check if we already sent a request to this specific person
-                                val hasSentRequest = sentRequestsList.contains(student.id)
+                                // Look up if we sent a request to this student
+                                val requestInfo = sentRequestsMap[student.id]
 
                                 Card(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            // Fetch reviews when a student is clicked
+                                            selectedStudent = student
+                                            showProfileDialog = true
+                                            db.collection("users").document(student.id).collection("reviews").get()
+                                                .addOnSuccessListener { reviewDocs ->
+                                                    val reviews = mutableListOf<Review>()
+                                                    for (doc in reviewDocs) {
+                                                        reviews.add(
+                                                            Review(
+                                                                rating = doc.getLong("rating")?.toInt() ?: 5,
+                                                                reviewText = doc.getString("reviewText") ?: "",
+                                                                reviewerName = doc.getString("reviewerName") ?: "Student"
+                                                            )
+                                                        )
+                                                    }
+                                                    studentReviews = reviews
+                                                }
+                                        },
                                     shape = RoundedCornerShape(16.dp),
                                     colors = CardDefaults.cardColors(containerColor = Color.White)
                                 ) {
                                     Column(modifier = Modifier.padding(16.dp)) {
-
-                                        // Profile Picture and Name Row
+                                        // Profile Picture and Name
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             if (student.profileImage.isNotEmpty()) {
                                                 val imageBytes = Base64.decode(student.profileImage, Base64.DEFAULT)
@@ -207,16 +291,10 @@ fun MatchesScreen() {
                                         }
 
                                         Spacer(modifier = Modifier.height(12.dp))
-
-                                        Text(
-                                            text = student.bio,
-                                            fontSize = 14.sp,
-                                            color = Color.DarkGray
-                                        )
-
+                                        Text(text = student.bio, fontSize = 14.sp, color = Color.DarkGray)
                                         Spacer(modifier = Modifier.height(12.dp))
 
-                                        // Display Skills to Teach
+                                        // Skills
                                         if (student.skillsToTeach.isNotEmpty()) {
                                             Text(
                                                 text = "Teaches: ${student.skillsToTeach.joinToString(", ")}",
@@ -226,7 +304,6 @@ fun MatchesScreen() {
                                             )
                                         }
 
-                                        // Display Skills to Learn
                                         if (student.skillsToLearn.isNotEmpty()) {
                                             Spacer(modifier = Modifier.height(4.dp))
                                             Text(
@@ -239,44 +316,55 @@ fun MatchesScreen() {
 
                                         Spacer(modifier = Modifier.height(16.dp))
 
-                                        // Request Swap Button
-                                        Button(
-                                            onClick = {
-                                                if (currentUser != null) {
-                                                    // Fetch my own name first to attach to the request
-                                                    db.collection("users").document(currentUser.uid).get()
-                                                        .addOnSuccessListener { document ->
-                                                            val senderName = document.getString("name") ?: "Unknown Student"
-
-                                                            val requestData = hashMapOf(
-                                                                "senderId" to currentUser.uid,
-                                                                "senderName" to senderName,
-                                                                "receiverId" to student.id,
-                                                                "status" to "pending"
-                                                            )
-
-                                                            // Save the request to Firestore
-                                                            db.collection("requests").add(requestData)
-                                                                .addOnSuccessListener {
-                                                                    // Update the UI instantly to show "Request Sent"
-                                                                    sentRequestsList = sentRequestsList + student.id
-                                                                }
-                                                        }
-                                                }
-                                            },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            enabled = !hasSentRequest, // Disable if already sent
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = if (hasSentRequest) Color.LightGray else Color(0xFF673AB7)
-                                            ),
-                                            shape = RoundedCornerShape(12.dp)
-                                        ) {
-                                            if (hasSentRequest) {
+                                        // DYNAMIC BUTTON LOGIC
+                                        if (requestInfo == null) {
+                                            // 1. No request sent yet
+                                            Button(
+                                                onClick = {
+                                                    if (currentUser != null) {
+                                                        db.collection("users").document(currentUser.uid).get()
+                                                            .addOnSuccessListener { document ->
+                                                                val senderName = document.getString("name") ?: "Unknown Student"
+                                                                val requestData = hashMapOf(
+                                                                    "senderId" to currentUser.uid,
+                                                                    "senderName" to senderName,
+                                                                    "receiverId" to student.id,
+                                                                    "status" to "pending"
+                                                                )
+                                                                db.collection("requests").add(requestData)
+                                                            }
+                                                    }
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF673AB7)),
+                                                shape = RoundedCornerShape(12.dp)
+                                            ) {
+                                                Text("Request Swap", color = Color.White)
+                                            }
+                                        } else if (requestInfo.status == "pending") {
+                                            // 2. Request sent, waiting for acceptance
+                                            Button(
+                                                onClick = { },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                enabled = false,
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color.LightGray),
+                                                shape = RoundedCornerShape(12.dp)
+                                            ) {
                                                 Icon(Icons.Filled.Check, contentDescription = "Sent", modifier = Modifier.size(18.dp), tint = Color.DarkGray)
                                                 Spacer(modifier = Modifier.width(8.dp))
                                                 Text("Request Sent", color = Color.DarkGray)
-                                            } else {
-                                                Text("Request Swap", color = Color.White)
+                                            }
+                                        } else if (requestInfo.status == "accepted") {
+                                            // 3. Request accepted! Show Open Chat button.
+                                            Button(
+                                                onClick = { onOpenChat(requestInfo.requestId, student.name) },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50)),
+                                                shape = RoundedCornerShape(12.dp)
+                                            ) {
+                                                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Chat", modifier = Modifier.size(18.dp), tint = Color.White)
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text("Request Accepted - Open Chat", color = Color.White)
                                             }
                                         }
                                     }

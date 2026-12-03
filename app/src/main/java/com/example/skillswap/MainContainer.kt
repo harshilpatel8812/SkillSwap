@@ -25,19 +25,25 @@ fun MainContainer(
     isNewUser: Boolean,
     onLogout: () -> Unit
 ) {
-    // This local nav controller handles navigating between the bottom navigation tabs
+    // 1. NAVIGATION & UI STATE
+    // This controller manages moving between the bottom tabs
     val bottomNavController = rememberNavController()
 
-    // UI State
+    // Tracks if the logout confirmation popup is showing
     var showLogoutDialog by remember { mutableStateOf(false) }
+
+    // Tracks the number of pending swap requests to show a red badge on the Requests tab
     var pendingRequestsCount by remember { mutableIntStateOf(0) }
+
+    // Tracks the number of unread messages to show a red badge on the Chats tab
     var unreadMessagesCount by remember { mutableIntStateOf(0) }
 
     val db = FirebaseFirestore.getInstance()
     val currentUser = FirebaseAuth.getInstance().currentUser
 
-    // LISTEN FOR PENDING REQUESTS
-    // This updates the red badge on the Requests tab in real-time
+    // 2. REAL-TIME BADGE: PENDING REQUESTS
+    // We listen to Firestore continuously. Whenever a new request is received,
+    // this updates the 'pendingRequestsCount' which redraws the badge.
     LaunchedEffect(currentUser) {
         if (currentUser != null) {
             db.collection("requests")
@@ -51,9 +57,9 @@ fun MainContainer(
         }
     }
 
-    // LISTEN FOR UNREAD MESSAGES
-    // This loops through all accepted requests and checks the sub-collection for unread messages
-    // to update the red badge on the Chats tab.
+    // 3. REAL-TIME BADGE: UNREAD MESSAGES
+    // This is a bit more complex. We loop through all accepted chats,
+    // and check the 'messages' sub-collection for any messages where 'isRead' is false.
     LaunchedEffect(currentUser) {
         if (currentUser != null) {
             db.collection("requests")
@@ -72,20 +78,20 @@ fun MainContainer(
                                 val senderId = request.getString("senderId") ?: ""
                                 val receiverId = request.getString("receiverId") ?: ""
 
-                                // Make sure we only count chats that belong to us
+                                // Ensure this chat actually belongs to the current user
                                 if (senderId == currentUser.uid || receiverId == currentUser.uid) {
                                     db.collection("requests").document(requestId).collection("messages")
                                         .whereEqualTo("isRead", false)
                                         .get()
                                         .addOnSuccessListener { messagesSnapshot ->
                                             for (message in messagesSnapshot.documents) {
-                                                // Don't count our own sent messages as unread
+                                                // Only count messages NOT sent by us
                                                 if (message.getString("senderId") != currentUser.uid) {
                                                     totalUnread++
                                                 }
                                             }
                                             requestsProcessed++
-                                            // Once all requests have been checked, update the badge
+                                            // Once we've checked all chats, update the state
                                             if (requestsProcessed == requests.size) {
                                                 unreadMessagesCount = totalUnread
                                             }
@@ -101,31 +107,36 @@ fun MainContainer(
         }
     }
 
-    // LOGOUT CONFIRMATION DIALOG
+    // 4. LOGOUT CONFIRMATION DIALOG
     if (showLogoutDialog) {
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
             title = { Text("Log Out") },
             text = { Text("Are you sure you want to log out of SkillSwap?") },
             confirmButton = {
-                TextButton(onClick = { showLogoutDialog = false; onLogout() }) {
+                TextButton(onClick = {
+                    showLogoutDialog = false
+                    onLogout()
+                }) {
                     Text("Yes, Log Out", color = Color.Red)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showLogoutDialog = false }) { Text("Cancel", color = Color.Gray) }
+                TextButton(onClick = { showLogoutDialog = false }) {
+                    Text("Cancel", color = Color.Gray)
+                }
             }
         )
     }
 
-    // MAIN APP SCAFFOLD
+    // 5. MAIN APP SCAFFOLD & BOTTOM NAVIGATION
     Scaffold(
         bottomBar = {
+            // We check the current route to figure out if we should hide the bottom bar.
+            // It's hidden on the Chat screen, Edit Profile, and Edit Skills to give more screen space.
             val navBackStackEntry by bottomNavController.currentBackStackEntryAsState()
             val currentDestination = navBackStackEntry?.destination
 
-            // We hide the bottom navigation bar on the Chat, Edit Profile, and Edit Skills screens
-            // to give the user more screen space and a cleaner typing experience.
             val showBottomBar = currentDestination?.route?.startsWith("chat/") != true &&
                     currentDestination?.route != "edit_profile" &&
                     currentDestination?.route != "edit_skills"
@@ -139,6 +150,7 @@ fun MainContainer(
                         label = { Text("Home") },
                         selected = currentDestination?.hierarchy?.any { it.route == "home" } == true,
                         onClick = {
+                            // Standard navigation setup to prevent the backstack from growing infinitely
                             bottomNavController.navigate("home") {
                                 popUpTo(bottomNavController.graph.findStartDestination().id) { saveState = true }
                                 launchSingleTop = true
@@ -161,7 +173,7 @@ fun MainContainer(
                         }
                     )
 
-                    // REQUESTS TAB (With Badge)
+                    // REQUESTS TAB
                     NavigationBarItem(
                         icon = {
                             if (pendingRequestsCount > 0) {
@@ -183,7 +195,7 @@ fun MainContainer(
                         }
                     )
 
-                    // CHATS TAB (With Badge)
+                    // CHATS TAB
                     NavigationBarItem(
                         icon = {
                             if (unreadMessagesCount > 0) {
@@ -205,67 +217,88 @@ fun MainContainer(
                         }
                     )
 
-                    // LOGOUT TAB
+                    // PROFILE TAB
                     NavigationBarItem(
-                        icon = { Icon(Icons.Filled.Person, contentDescription = "Logout") },
-                        label = { Text("Logout") },
-                        selected = false,
-                        onClick = { showLogoutDialog = true }
+                        icon = { Icon(Icons.Filled.Person, contentDescription = "Profile") },
+                        label = { Text("Profile") },
+                        selected = currentDestination?.hierarchy?.any { it.route == "my_profile" } == true,
+                        onClick = {
+                            bottomNavController.navigate("my_profile") {
+                                popUpTo(bottomNavController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
                     )
                 }
             }
         }
     ) { innerPadding ->
-        // This NavHost handles the screens inside the tabs
+        // 6. INNER NAVIGATION GRAPH
         NavHost(
             navController = bottomNavController,
             startDestination = "home",
             modifier = Modifier.padding(innerPadding)
         ) {
-            // Home Dashboard
+            // Dashboard
             composable("home") {
                 HomeScreen(
                     isNewUser = isNewUser,
                     onLogout = onLogout,
-                    onEditProfile = { bottomNavController.navigate("edit_profile") },
-                    onEditSkills = { bottomNavController.navigate("edit_skills") }
+                    onEditProfile = { bottomNavController.navigate("edit_profile") { launchSingleTop = true } },
+                    onEditSkills = { bottomNavController.navigate("edit_skills") { launchSingleTop = true } }
                 )
             }
 
-            // Edit Profile
+            // Profile Screen (Read-only view)
+            composable("my_profile") {
+                MyProfileScreen(
+                    onEditProfile = { bottomNavController.navigate("edit_profile") { launchSingleTop = true } },
+                    onEditSkills = { bottomNavController.navigate("edit_skills") { launchSingleTop = true } },
+                    onLogout = onLogout
+                )
+            }
+
+            // Edit Profile Screen
             composable("edit_profile") {
                 ProfileScreen(
                     isEditing = true,
                     onProfileSaved = {
-                        // If the user deleted their account, log them out
+                        // If the user was deleted, log them out. Otherwise, go back.
                         if (FirebaseAuth.getInstance().currentUser == null) onLogout()
                         else bottomNavController.popBackStack()
                     }
                 )
             }
 
-            // Edit Skills
+            // Edit Skills Screen
             composable("edit_skills") {
                 SkillsScreen(isEditing = true, onSkillsSaved = { bottomNavController.popBackStack() })
             }
 
-            // Discover Students
-            composable("matches") { MatchesScreen() }
-
-            // Received & Sent Requests
-            composable("requests") {
-                RequestsScreen(
+            // Matches Screen
+            composable("matches") {
+                MatchesScreen(
                     onOpenChat = { requestId, senderName ->
-                        bottomNavController.navigate("chat/$requestId/$senderName")
+                        bottomNavController.navigate("chat/$requestId/$senderName") { launchSingleTop = true }
                     }
                 )
             }
 
-            // Active Chats List
+            // Requests Screen
+            composable("requests") {
+                RequestsScreen(
+                    onOpenChat = { requestId, senderName ->
+                        bottomNavController.navigate("chat/$requestId/$senderName") { launchSingleTop = true }
+                    }
+                )
+            }
+
+            // Chats List Screen
             composable("chats") {
                 ChatsScreen(
                     onOpenChat = { requestId, senderName ->
-                        bottomNavController.navigate("chat/$requestId/$senderName")
+                        bottomNavController.navigate("chat/$requestId/$senderName") { launchSingleTop = true }
                     }
                 )
             }
@@ -278,7 +311,7 @@ fun MainContainer(
                     requestId = requestId,
                     otherPersonName = senderName,
                     onBack = { bottomNavController.popBackStack() },
-                    onMessageSeen = { unreadMessagesCount = 0 } // Instantly clear the badge when a chat is opened
+                    onMessageSeen = { unreadMessagesCount = 0 } // Clears the red badge instantly
                 )
             }
         }

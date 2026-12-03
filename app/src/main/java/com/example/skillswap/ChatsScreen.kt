@@ -27,20 +27,20 @@ import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 
-// Data class representing a chat in the list (not a single message, but the whole conversation)
+// A simple blueprint to hold the data for each active chat conversation in the list.
 data class ActiveChat(
-    val requestId: String = "", // The ID of the accepted swap request
+    val requestId: String = "", // The ID of the accepted swap request (used as Chat Room ID)
     val otherPersonName: String = "",
-    val otherPersonImage: String = "", // Base64 string for the profile picture
-    val unreadCount: Int = 0, // Number of unread messages in this chat
-    val isTyping: Boolean = false // True if the other person is currently typing
+    val otherPersonImage: String = "", // Base64 string for their profile picture
+    val unreadCount: Int = 0, // Number of unread messages
+    val isTyping: Boolean = false // True if they are currently typing
 )
 
 @Composable
 fun ChatsScreen(
-    onOpenChat: (String, String) -> Unit // Callback to navigate to the specific Chat Screen
+    onOpenChat: (String, String) -> Unit // Callback to navigate to the individual Chat Screen
 ) {
-    // We use mutableStateListOf so the UI updates automatically when we add/remove chats
+    // We use mutableStateListOf so that if we add/remove a chat, the UI updates automatically.
     val chatList = remember { mutableStateListOf<ActiveChat>() }
     var isLoading by remember { mutableStateOf(true) }
 
@@ -50,43 +50,57 @@ fun ChatsScreen(
     // REAL-TIME LISTENER FOR ACTIVE CHATS
     LaunchedEffect(Unit) {
         if (currentUser != null) {
-            // Listen for any request where the status is "accepted"
+            // Listen to any request where the status has been accepted
             db.collection("requests")
                 .whereEqualTo("status", "accepted")
                 .addSnapshotListener { snapshot, _ ->
                     if (snapshot != null) {
                         chatList.clear()
+
                         for (document in snapshot) {
                             val senderId = document.getString("senderId") ?: ""
                             val receiverId = document.getString("receiverId") ?: ""
 
-                            // Make sure the current user is either the sender or receiver of this request
+                            // Only show chats that belong to the current user
                             if (senderId == currentUser.uid || receiverId == currentUser.uid) {
                                 val otherId = if (senderId == currentUser.uid) receiverId else senderId
+                                val requestId = document.id
 
-                                // Fetch the other person's profile details (Name and Picture)
+                                // Fetch the other person's details from the 'users' collection
                                 db.collection("users").document(otherId).get().addOnSuccessListener { userDoc ->
                                     val name = userDoc.getString("name") ?: "Unknown User"
                                     val imageString = userDoc.getString("profileImage") ?: ""
-                                    val isTyping = document.getBoolean("typing_status") ?: false
 
-                                    // Count how many messages in this chat are unread
-                                    db.collection("requests").document(document.id).collection("messages")
+                                    // Count how many unread messages we have from them
+                                    db.collection("requests").document(requestId).collection("messages")
                                         .whereEqualTo("isRead", false).get().addOnSuccessListener { msgSnapshot ->
                                             var unread = 0
                                             for (msg in msgSnapshot) {
-                                                // Don't count our own messages as unread
                                                 if (msg.getString("senderId") != currentUser.uid) unread++
                                             }
 
-                                            // Prevent duplicates in the list
-                                            if (chatList.none { it.requestId == document.id }) {
-                                                chatList.add(ActiveChat(document.id, name, imageString, unread, isTyping))
-                                            } else {
-                                                // If the chat is already in the list, update its data (like typing status or unread count)
-                                                val index = chatList.indexOfFirst { it.requestId == document.id }
-                                                chatList[index] = ActiveChat(document.id, name, imageString, unread, isTyping)
-                                            }
+                                            // We also add a live listener to the REQUEST DOCUMENT itself.
+                                            // This allows the "Typing..." text to update in real-time without
+                                            // having to leave and re-enter the screen.
+                                            db.collection("requests").document(requestId)
+                                                .addSnapshotListener { reqSnapshot, _ ->
+                                                    if (reqSnapshot != null) {
+                                                        val isTyping = reqSnapshot.getBoolean("typing_status") ?: false
+
+                                                        val newChat = ActiveChat(requestId, name, imageString, unread, isTyping)
+
+                                                        // Update the list. If it exists, replace it. If not, add it.
+                                                        val index = chatList.indexOfFirst { it.requestId == requestId }
+                                                        if (index != -1) {
+                                                            chatList[index] = newChat
+                                                        } else {
+                                                            chatList.add(newChat)
+                                                        }
+
+                                                        // Optional: Sort so chats with unread messages appear at the top
+                                                        chatList.sortByDescending { it.unreadCount }
+                                                    }
+                                                }
                                         }
                                 }
                             }
@@ -101,6 +115,7 @@ fun ChatsScreen(
         colors = listOf(Color(0xFF673AB7), Color(0xFF2196F3))
     )
 
+    // MAIN UI LAYOUT
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -110,6 +125,8 @@ fun ChatsScreen(
             CircularProgressIndicator(color = Color.White, modifier = Modifier.align(Alignment.Center))
         } else {
             Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+
+                // Screen Header
                 Text(
                     text = "My Chats",
                     fontSize = 32.sp,
@@ -118,15 +135,17 @@ fun ChatsScreen(
                     modifier = Modifier.padding(bottom = 16.dp)
                 )
 
+                // Empty State
                 if (chatList.isEmpty()) {
                     Text("No active chats yet. Accept a request to start chatting!", color = Color.White)
                 } else {
+                    // List of active chats
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(chatList) { chat ->
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onOpenChat(chat.requestId, chat.otherPersonName) }, // Opens the chat when tapped
+                                    .clickable { onOpenChat(chat.requestId, chat.otherPersonName) },
                                 shape = RoundedCornerShape(16.dp),
                                 colors = CardDefaults.cardColors(containerColor = Color.White)
                             ) {
@@ -134,18 +153,18 @@ fun ChatsScreen(
                                     modifier = Modifier.padding(16.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    // Display the profile image (decoding Base64 back to an image)
+                                    // Profile Picture (Decoded from Base64)
                                     if (chat.otherPersonImage.isNotEmpty()) {
                                         val imageBytes = Base64.decode(chat.otherPersonImage, Base64.DEFAULT)
                                         val decodedImage = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
                                         Image(
                                             bitmap = decodedImage.asImageBitmap(),
-                                            contentDescription = null,
+                                            contentDescription = "Profile Picture",
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.size(50.dp).clip(CircleShape)
                                         )
                                     } else {
-                                        // Fallback if they don't have a profile picture
+                                        // Fallback icon if no image was uploaded
                                         Box(
                                             modifier = Modifier.size(50.dp).background(Color(0xFF673AB7).copy(alpha = 0.1f), shape = CircleShape),
                                             contentAlignment = Alignment.Center
@@ -156,15 +175,16 @@ fun ChatsScreen(
 
                                     Spacer(modifier = Modifier.width(16.dp))
 
+                                    // Name and Typing Status
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(chat.otherPersonName, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF673AB7))
-                                        // Display "Typing..." if the other user is currently typing
+
                                         if (chat.isTyping) {
                                             Text("Typing...", color = Color(0xFF4CAF50), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
 
-                                    // Show a red unread message badge if there are new messages
+                                    // Unread Message Badge
                                     if (chat.unreadCount > 0) {
                                         Badge(containerColor = Color.Red) {
                                             Text(chat.unreadCount.toString(), color = Color.White)

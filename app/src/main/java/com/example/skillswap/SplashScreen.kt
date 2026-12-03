@@ -20,20 +20,22 @@ import kotlin.time.Duration.Companion.milliseconds
 fun SplashScreen(
     onNavigateNext: () -> Unit // Callback to tell the app the splash screen is done
 ) {
-    // NAVIGATION TIMER
+    // 1. NAVIGATION TIMER
     // LaunchedEffect runs as soon as this screen appears.
-    // We pause for 1.5 seconds to let the user see the logo, then navigate to the next screen.
+    // We pause for 1.8 seconds to let the user see the logo, then navigate to the next screen.
     LaunchedEffect(Unit) {
         delay(1875.milliseconds)
         onNavigateNext()
     }
 
-    // The same beautiful Purple-to-Blue background gradient used throughout the app
+    // 2. BACKGROUND GRADIENT
+    // The same beautiful Purple-to-Blue background gradient used throughout the app.
     val gradientBrush = Brush.verticalGradient(
         colors = listOf(Color(0xFF673AB7), Color(0xFF3F51B5), Color(0xFF2196F3))
     )
 
-    // Box is used here to perfectly center the content in the middle of the screen
+    // 3. MAIN UI LAYOUT
+    // Box is used here to perfectly center the content in the middle of the screen.
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -43,7 +45,7 @@ fun SplashScreen(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // A glowing, semi-transparent circle with the "SS" initials
+            // A glowing, semi-transparent circle with the "SS" initials to act as a logo
             Box(
                 modifier = Modifier
                     .size(100.dp)

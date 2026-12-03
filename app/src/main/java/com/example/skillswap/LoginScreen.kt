@@ -29,27 +29,31 @@ fun LoginScreen(
     onNavigateToRegister: () -> Unit,
     onLoginSuccess: () -> Unit
 ) {
-    // UI STATE VARIABLES
+    // 1. UI STATE VARIABLES
+    // Holds the text the user types in the Email field
     var email by remember { mutableStateOf("") }
+
+    // Holds the text the user types in the Password field
     var password by remember { mutableStateOf("") }
 
-    // Tracks if the app is currently talking to Firebase
+    // Tracks if the app is currently communicating with Firebase (shows a loading spinner)
     var isLoading by remember { mutableStateOf(false) }
 
-    // Holds error messages (e.g., "Wrong password")
+    // Holds error messages to display (e.g., "Wrong password" or "User not found")
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // Controls whether the password is hidden as dots or shown as text
+    // Controls whether the password is shown as plain text or hidden as dots
     var passwordVisible by remember { mutableStateOf(false) }
 
     // Firebase Authentication instance
     val auth = FirebaseAuth.getInstance()
 
-    // Beautiful gradient background
+    // The signature gradient background used across the app
     val gradientBrush = Brush.verticalGradient(
         colors = listOf(Color(0xFF673AB7), Color(0xFF3F51B5), Color(0xFF2196F3))
     )
 
+    // 2. MAIN UI LAYOUT
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -63,7 +67,7 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // Lock Icon
+            // Lock Icon at the top
             Icon(
                 imageVector = Icons.Filled.Lock,
                 contentDescription = "Login",
@@ -73,7 +77,7 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Professional Title
+            // "Welcome Back to" Title
             Text(
                 text = "Welcome Back to",
                 fontSize = 20.sp,
@@ -81,6 +85,7 @@ fun LoginScreen(
                 color = Color.White.copy(alpha = 0.9f)
             )
 
+            // "SkillSwap" App Name
             Text(
                 text = "SkillSwap",
                 fontSize = 40.sp,
@@ -101,7 +106,7 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
 
-            // EMAIL INPUT
+            // 3. EMAIL INPUT
             OutlinedTextField(
                 value = email,
                 onValueChange = { email = it },
@@ -120,13 +125,13 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // PASSWORD INPUT
+            // 4. PASSWORD INPUT (with show/hide icon)
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it },
                 label = { Text("Password", color = Color.White) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                // Shows or hides the password based on the 'passwordVisible' state
+                // Shows the password as plain text if 'passwordVisible' is true
                 visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
                     val image = if (passwordVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff
@@ -153,10 +158,10 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
 
-            // LOGIN BUTTON
+            // 5. LOGIN BUTTON
             Button(
                 onClick = {
-                    // 1. Simple validation
+                    // Step 1: Simple validation to make sure fields aren't empty
                     if (email.isBlank() || password.isBlank()) {
                         errorMessage = "Please fill in all fields."
                         return@Button
@@ -165,13 +170,14 @@ fun LoginScreen(
                     isLoading = true
                     errorMessage = null
 
-                    // 2. Call Firebase to sign in
+                    // Step 2: Call Firebase to sign in
                     auth.signInWithEmailAndPassword(email, password)
                         .addOnCompleteListener { task ->
                             isLoading = false
                             if (task.isSuccessful) {
-                                onLoginSuccess() // Navigate to Home
+                                onLoginSuccess() // Navigate to Dashboard
                             } else {
+                                // Show the Firebase error (e.g., wrong password)
                                 errorMessage = task.exception?.message ?: "Login failed."
                             }
                         }
@@ -179,7 +185,7 @@ fun LoginScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
-                enabled = !isLoading, // Disable button while loading
+                enabled = !isLoading, // Disable button while loading to prevent double-clicks
                 colors = ButtonDefaults.buttonColors(containerColor = Color.White),
                 shape = RoundedCornerShape(16.dp),
                 elevation = ButtonDefaults.buttonElevation(defaultElevation = 8.dp)
